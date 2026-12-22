@@ -119,6 +119,12 @@ void main() {
         isMoon = !isSun;
     #endif
 
+    // Procedural circular sun and moon are rendered in gbuffers_skybasic.fsh.
+    // Discard the vanilla square sun/moon quads so they do not overlap.
+    if (isSun || isMoon) {
+        discard;
+    }
+
     // ---- Recolor ----
     if (isSun) {
         // We made Brighter, wider sun disc (overworld only):

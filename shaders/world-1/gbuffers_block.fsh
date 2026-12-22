@@ -13,7 +13,7 @@ uniform float alphaTestRef = 0.1;
 
 // Block light color — warm peachy-orange RGB(255, 197, 143). Same as gbuffers_terrain.fsh.
 // Scaled to *1.1 to preserve HDR character.
-const vec3 blocklightCol = vec3(255.0, 197.0, 143.0 * 0.8) / 255.0 * 1.35;
+const vec3 blocklightCol = vec3(255.0, 197.0, 143.0) / 255.0 * 1.1;
 
 // Hand-held item light levels (provided by Iris/OptiFine)
 uniform int heldBlockLightValue;
@@ -32,8 +32,32 @@ layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 normalOut;
 layout(location = 2) out vec4 lightmapOut;
 
+// ============================================================
+// Held-light color tint — per-item colors from item.properties.
+// Only mapped item IDs get a color tint; unmapped items fall back.
+// ============================================================
+vec3 getHeldLightColor(int itemId) {
+    if (itemId == 200) return vec3(1.0, 0.72, 0.35);  // lantern — warm orange
+    if (itemId == 202) return vec3(1.0, 0.88, 0.65);  // glowstone, shroomlight, torch — warm white
+    if (itemId == 203) return vec3(0.55, 0.65, 0.90);  // sea_lantern — cool blue
+    if (itemId == 206) return vec3(1.0, 0.80, 0.90);  // end_rod, froglights — pink-white
+    if (itemId == 208) return vec3(1.0, 0.72, 0.35);  // copper_lantern variants — warm orange
+    if (itemId == 209) return vec3(1.0, 0.72, 0.35);  // copper_torch — warm orange
+    return vec3(1.0, 0.82, 0.55);  // default fallback
+}
+
+vec3 getCombinedHeldLightColor(int id1, int id2, int lv1, int lv2) {
+    vec3 c1 = (lv1 > 0 && id1 >= 0) ? getHeldLightColor(id1) : vec3(1.0);
+    vec3 c2 = (lv2 > 0 && id2 >= 0) ? getHeldLightColor(id2) : vec3(1.0);
+    if (lv1 > 0 && lv2 > 0) {
+        float w = float(lv1) / float(lv1 + lv2);
+        return mix(c2, c1, w);
+    }
+    return (lv1 > 0) ? c1 : c2;
+}
+
 void main() {
-    // Held-light boost (no tint in this pass — only gbuffers_terrain tints)
+    // Held-light boost
     float heldLight = max(float(heldBlockLightValue), float(heldBlockLightValue2));
     vec2 adjustedLmcoord = lmcoord;
     if (heldLight > 0.0) {
@@ -70,27 +94,24 @@ void main() {
     vec3 finalLinear    = albedoLinear * lighting;
     color = vec4(sqrt(max(finalLinear, vec3(0.0))), albedo.a);
 
-    // Wider reach, same peak, warm tint close to the source — same as
-    // gbuffers_terrain.fsh. blockDominance ensures the boost only fires
-    // where block light (lmcoord.x) is actually the stronger of the two
-    // raw lightmap channels, so it no longer stacks on top of full sky
-    // light (lmcoord.y) and blows out in daylight. See gbuffers_terrain.fsh
-    // for the full rationale, including why only the ramp's low edge
-    // moved (0.3 -> 0.05) — that extends the glow's reach and smooths
-    // out its falloff without changing how bright it gets at the peak.
-    // v1.2 — Natural distance falloff (same as gbuffers_terrain.fsh).
-    // Replaced plateau'd smoothstep(0.05, 0.85, lmcoord.x) with
-    // pow(lmcoord.x, 3.0) — preserves the peak at the source but
-    // steepens the falloff so light dims naturally with distance.
-    // See gbuffers_terrain.fsh for the full rationale and tuning
-    // guide. Technique adapted from Complementary Reimagined's
-    // block-light curve remapping.
-    float blockDominance = smoothstep(0.0, 0.15, lmcoord.x - lmcoord.y);
+    // --- Colored held-light tint ---
+    if (heldLight > 0.0) {
+        if (heldBoost > 0.001) {
+            vec3 heldTint = getCombinedHeldLightColor(heldItemId, heldItemId2,
+                                                      heldBlockLightValue, heldBlockLightValue2);
+            float tintStrength = heldBoost * 0.35;
+            color.rgb = mix(color.rgb, color.rgb * heldTint, tintStrength);
+        }
+    }
+
+
+    // Flat blockDominance of 0.1 (matches gbuffers_terrain.fsh)
+    float blockDominance = 0.1;
     float emissiveBoost  = pow(lmcoord.x, 3.0) * blockDominance;
-    color.rgb *= 1.0 + emissiveBoost * 1.6;
+    color.rgb *= 1.0 + emissiveBoost * 1.5;
 
     const vec3 lightTint = vec3(1.0, 0.8, 0.55);
-    color.rgb += lightTint * emissiveBoost * emissiveBoost * 0.45;
+    color.rgb += lightTint * emissiveBoost * emissiveBoost * 0.40;
 
     normalOut = vec4(viewNormal * 0.5 + 0.5, 1.0);
     lightmapOut = vec4(lmcoord, 0.0, 1.0);  // .a = 1.0: pixel drawn (Iris requires this), .z = 0.0: not foliage/light

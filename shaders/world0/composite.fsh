@@ -1,5 +1,9 @@
 #version 330 compatibility
 
+#define WORLD_CURVATURE_NO_UNIFORMS
+#include "/lib/world_curvature.glsl"
+#include "/lib/shadow_settings.glsl"
+
 // ============================================================
 // RealisticLite - composite.fsh
 // Dynamic Shadow Mapping  (PCF soft shadows)
@@ -29,14 +33,16 @@ uniform float far;
 
 in vec2 texcoord;
 
+#include "/lib/world_outline.glsl"
+
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 color;
 
 // Block light color — warm peachy-orange RGB(255, 197, 143). Makes light source blocks
 // give out warm white light to their surroundings. Scaled to *1.1 to preserve
-// HDR character (matches the original vec3(1.1, 1.0, 0.5)'s tonemap behaviour).
+// HDR character (matches the original vec3(1.1, 1.0, 0.5)'s tonemap behaviour)
 // Must match gbuffers_terrain.fsh's constant.
-const vec3 blocklightCol = vec3(255.0, 197.0, 143.0 * 0.8) / 255.0 * 1.35;
+const vec3 blocklightCol = vec3(255.0, 197.0, 143.0) / 255.0 * 1.1;
 
 // Sun path rotation — tilts the sun's path +30° for diagonal shadows.
 // Iris/OptiFine reads this constant and rotates sunPosition + shadowLightPosition
@@ -50,8 +56,8 @@ vec3 screenToViewPos(vec2 uv, float depth) {
     return view.xyz / view.w;
 }
 
-// Shadow coordinate with a single constant normal offset applied in view
-// space. This is the simplest "normal way" of doing the offset: push the
+// Shadow coordinate with a single constant normal offset applied in view space.
+// This is the simplest way of doing the offset: push the
 // sample position along the surface normal by a fixed distance before
 // transforming to shadow clip space. But in this we accept Peter Panning (objects
 // appearing to float above their cast shadow) in exchange for eliminating
@@ -66,6 +72,8 @@ vec3 getShadowCoords(vec3 viewPos, vec3 viewNormal, out float distortionFactor) 
 
     // Transform biased position to shadow clip space.
     vec4 playerPos     = gbufferModelViewInverse * vec4(biasedViewPos, 1.0);
+    // Remove upward world curvature before projecting into uncurved shadow space
+    playerPos.xyz      = uncurvePlayerPos(playerPos.xyz);
     vec4 shadowViewPos = shadowModelView * playerPos;
     vec4 shadowClipPos = shadowProjection * shadowViewPos;
     shadowClipPos.xyz /= shadowClipPos.w;
@@ -140,7 +148,7 @@ float calculateShadowPCF(vec3 shadowCoord, float distortionFactor, vec2 screenCo
     // 12 texels at 2048 resolution — 1.5× wider penumbra than the previous
     // 8-texel kernel, softening shadow edges. Density stays within tolerance
     // for 32 taps × 4 hardware sub-samples (128 effective tests).
-    float baseBlurRadius = 12.0 / 2048.0;
+    float baseBlurRadius = (12.0 / 2048.0) * (128.0 / shadowDistance);
     float scaledRadius = baseBlurRadius * distortionFactor;
 
     float noise = getIGN(screenCoord);
@@ -161,7 +169,7 @@ float calculateShadowPCF(vec3 shadowCoord, float distortionFactor, vec2 screenCo
 }
 
 vec3 getSunLightColor(float noonFactor, float sunVisibility, float rainFactor) {
-    // v1.8.5 BSL inspired 'soft & soothing' palette — desaturated, pastel tones to
+    // BSL inspired 'soft & soothing' palette — desaturated, pastel tones to
     // mimic a thick, soft atmosphere. Kept SDR (≤1.0) so tonemapping handles
     // final brightness. Midnight color (vec3(0.12, 0.18, 0.28)) is intentionally
     // skipped — only Noon / Golden Hour / Sunset are applied here.
@@ -238,11 +246,16 @@ vec3 getBorderSkyColor(vec3 viewPos, vec3 sunDir, vec3 upDir, float sunVisibilit
         nightSky = mix(nightMiddle, nightZenith, smoothstep(0.5, 1.0, v));
     }
 
-    float airglowMask  = 1.0 - smoothstep(0.0, 0.15, v);
-    vec3  airglowColor = vec3(0.040, 0.045, 0.060);
-    nightSky += airglowColor * airglowMask * 0.5;
-
     finalSky = mix(nightSky, finalSky, sunVisibility);
+
+    float SdotU_ring      = dot(sunDir, upDir);
+    float airglowMask     = 1.0 - smoothstep(0.0, 0.15, v);
+    float sunsetFactor    = 1.0 - smoothstep(0.05, 0.35, abs(SdotU_ring));
+    vec3  whiteRingColor  = vec3(0.95, 0.97, 1.00);
+    vec3  goldenRingColor = vec3(1.00, 0.72, 0.28);
+    vec3  airglowColor    = mix(whiteRingColor, goldenRingColor, sunsetFactor);
+    float ringStrength    = mix(0.22, 0.28, sunVisibility) + sunsetFactor * 0.10;
+    finalSky += airglowColor * airglowMask * ringStrength;
 
     float skyLum = dot(finalSky, vec3(0.2126, 0.7152, 0.0722));
     finalSky = mix(finalSky, vec3(skyLum) * 0.7, rainFactor * 0.6);
@@ -358,14 +371,14 @@ void main() {
                 shadowFactor = 1.0;
             } else {
                 // Calculate final lit shadow value
-                // v1.8.5: Shadow floor unified at 0.56 for all 3 dimensions
+                // Shadow floor has been unified at 0.56 for all 3 dimensions
                 float shadowLit = mix(0.56, 1.0, rawShadow);
 
                 // Foliage doesn't need grazing fade because we forced its lighting normal upward
                 float grazingFade = mix(smoothstep(0.0, 0.15, cosTheta), 1.0, isPlanarFoliage);
 
                 // Final Shadow Factor
-                // v1.8.5: Shadow floor unified at 0.56 for all 3 dimensions
+                // Shadow floor has been unified at 0.56 for all 3 dimensions
                 shadowFactor = mix(0.56, shadowLit, grazingFade);
             }
         }
@@ -390,8 +403,8 @@ void main() {
     //
     // shadowFactor darkened the entire pixel — including the torch
     // glow that was baked into colortex0 by gbuffers_terrain.fsh.
-    // Torches should glow at full intensity regardless of sun shadows
-    // (a torch under a tree should light up the ground around it).
+    // Torches should glow at full intensity regardless of sun shadows like
+    // (a torch under a tree should light up the ground around it)
     //
     // We re-add the torch glow × (1 - shadowFactor) so it's restored
     // to approximately full intensity. When blockLight = 0 (no torch
@@ -403,9 +416,9 @@ void main() {
         float blockLight = lmSample.r;
         float bslBlockLight = clamp((blockLight - 0.03125) * 1.06667, 0.0, 0.9333);
         float newLightmap = pow(bslBlockLight, 5.0) * 2.0 + bslBlockLight * 1.0;
-        // v2.3 — new placed-light colour + 20% brightness reduction
+        // New placed-light colour + 20% brightness reduction
         vec3 torchGlow = blocklightCol * newLightmap * newLightmap * 0.8;
-        // Exemption strength reduced to 0.1 — lanterns were too
+        // Exemption strength reduced to 0.1 since lanterns were too
         // bright in shadowy areas. Affects all light sources equally.
         c.rgb += c.rgb * torchGlow * (1.0 - shadowFactor) * 0.1;
     }
@@ -424,6 +437,13 @@ void main() {
         c.rgb = mix(c.rgb, c.rgb * finalTint, sunInfluence);
     }
 
+
+    // World Outline — Inspired and Adapted from Complementary Reimagined (convex outer block edges, skipped for sky and hand pixels)
+    #ifdef WORLD_OUTLINE
+    if (!isSky) {
+        doWorldOutline(c.rgb, depth, texcoord, getIGN(gl_FragCoord.xy));
+    }
+    #endif
 
     // HDR adjustments
     c.rgb *= mix(1.0, 0.995, smoothstep(0.7, 1.0, depth));

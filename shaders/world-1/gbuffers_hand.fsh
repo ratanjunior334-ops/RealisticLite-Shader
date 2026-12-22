@@ -1,5 +1,7 @@
 #version 330 compatibility
 
+#include "/lib/shadow_settings.glsl"
+
 // ============================================================
 // RealisticLite - gbuffers_hand.fsh  (v1.3, Bug #2 fix)
 // Dedicated fragment shader for the first-person hand / held-item
@@ -70,15 +72,15 @@ uniform mat4 shadowProjection;
 // Iris/OptiFine reads this constant and rotates sunPosition before it
 // reaches this shader. Declared here because gbuffers_hand.fsh uses
 // sunPosition for the hand's directional shading.
-const float sunPathRotation = 10.0;
-uniform vec3  sunPosition;       // v1.4 — for hand directional shading
-uniform vec3  upPosition;        // v1.4 — for sunVisibility computation
-uniform float rainStrength;      // v1.4 — for rain gate
+const float sunPathRotation = 10.0; // Intentional value for the Nether (world-1): 10 degrees (takes precedence over sunPathRotation=30.0 in shaders/shaders.properties under Iris 1.11.4)
+uniform vec3  sunPosition;
+uniform vec3  upPosition;
+uniform float rainStrength;
 uniform float alphaTestRef = 0.1;
 
 // Block light color — warm peachy-orange RGB(255, 197, 143). Same as gbuffers_terrain.fsh.
 // Scaled to *1.1 to preserve HDR character.
-const vec3 blocklightCol = vec3(255.0, 197.0, 143.0 * 0.8) / 255.0 * 1.35;
+const vec3 blocklightCol = vec3(255.0, 197.0, 143.0) / 255.0 * 1.1;
 
 // Hand-held item light levels (provided by Iris/OptiFine)
 uniform int heldBlockLightValue;
@@ -163,7 +165,7 @@ float calculateShadowPCF(vec3 shadowCoord, float distortionFactor, vec2 screenCo
     // 12 texels at 2048 resolution — 1.5× wider penumbra than the previous
     // 8-texel kernel, softening shadow edges. Must match composite.fsh so
     // hand and world shadows have consistent edge softness.
-    float baseBlurRadius = 12.0 / 2048.0;
+    float baseBlurRadius = (12.0 / 2048.0) * (128.0 / shadowDistance);
     float scaledRadius = baseBlurRadius * distortionFactor;
 
     float noise = getIGN(screenCoord);
@@ -203,6 +205,30 @@ vec3 getShadowCoords(vec3 viewPos, vec3 viewNormal, out float distortionFactor) 
 
     shadowClipPos.xy /= distortionFactor;
     return shadowClipPos.xyz * 0.5 + 0.5;
+}
+
+// ============================================================
+// Held-light color tint — per-item colors from item.properties.
+// Only mapped item IDs get a color tint; unmapped items fall back.
+// ============================================================
+vec3 getHeldLightColor(int itemId) {
+    if (itemId == 200) return vec3(1.0, 0.72, 0.35);  // lantern — warm orange
+    if (itemId == 202) return vec3(1.0, 0.88, 0.65);  // glowstone, shroomlight, torch — warm white
+    if (itemId == 203) return vec3(0.55, 0.65, 0.90);  // sea_lantern — cool blue
+    if (itemId == 206) return vec3(1.0, 0.80, 0.90);  // end_rod, froglights — pink-white
+    if (itemId == 208) return vec3(1.0, 0.72, 0.35);  // copper_lantern variants — warm orange
+    if (itemId == 209) return vec3(1.0, 0.72, 0.35);  // copper_torch — warm orange
+    return vec3(1.0, 0.82, 0.55);  // default fallback
+}
+
+vec3 getCombinedHeldLightColor(int id1, int id2, int lv1, int lv2) {
+    vec3 c1 = (lv1 > 0 && id1 >= 0) ? getHeldLightColor(id1) : vec3(1.0);
+    vec3 c2 = (lv2 > 0 && id2 >= 0) ? getHeldLightColor(id2) : vec3(1.0);
+    if (lv1 > 0 && lv2 > 0) {
+        float w = float(lv1) / float(lv1 + lv2);
+        return mix(c2, c1, w);
+    }
+    return (lv1 > 0) ? c1 : c2;
 }
 
 void main() {
@@ -270,6 +296,17 @@ void main() {
     vec3 finalLinear    = albedoLinear * lighting;
     color = vec4(sqrt(max(finalLinear, vec3(0.0))), texColor.a);
 
+    // --- Colored held-light tint ---
+    if (heldLight > 0.0) {
+        if (handheldBoost > 0.001) {
+            vec3 heldTint = getCombinedHeldLightColor(heldItemId, heldItemId2,
+                                                      heldBlockLightValue, heldBlockLightValue2);
+            float tintStrength = handheldBoost * 0.35;
+            color.rgb = mix(color.rgb, color.rgb * heldTint, tintStrength);
+        }
+    }
+
+
     // ============================================================
     // Dynamic world shadow on the hand (hitbox bypass method)
     //
@@ -309,9 +346,6 @@ void main() {
 
     // --- Shadow coordinate with a constant Normal Offset
     // (Peter Panning accepted — same function as composite.fsh) ---
-    // sunDir is computed here for the bias; it's also used later for
-    // the directional shading.
-    vec3 sunDir = normalize(sunPosition);
     float shadowDistortion;
     vec3 shadowPos = getShadowCoords(offsetViewPos, viewNormal, shadowDistortion);
 
@@ -347,23 +381,28 @@ void main() {
     float skyLightGate = lmcoord.y;
     float finalHandShadow = mix(1.0, handShadow, skyLightGate);
 
-    // ============================================================
-    // v1.4 — Hand directional shading (kept from previous version).
-    // Combined with the new dynamic shadow for a complete look.
-    // ============================================================
-    vec3  upDir         = normalize(upPosition);
-    float SdotU         = dot(sunDir, upDir);
-    float sunVisibility = clamp(SdotU + 0.0625, 0.0, 0.125) / 0.125;
+    // Apply dynamic world shadow
+    color.rgb *= finalHandShadow;
 
-    // Normal-based directional shading (kept from v1.4)
-    float cosTheta    = clamp(dot(viewNormal, sunDir), 0.0, 1.0);
-    float normalBoost = pow(cosTheta, 0.8) * 0.5;
-    float shadowFactor = 0.5 + normalBoost;
-    // Night gate — at night, hand keeps just the 0.5 base
-    shadowFactor = mix(0.5, shadowFactor, sunVisibility);
+    // --- Sun-angle directional shading (first-person hand, tools & held items) ---
+    // Computes view-space NdotS against Iris's sunPosition (rotated by sunPathRotation).
+    // Fades smoothly to 1.0 indoors (skyLightGate), at night (sunVisibility), and
+    // softens during rain; direct sun highlight is suppressed when in cast shadow.
+    vec3  sunDir         = normalize(sunPosition);
+    vec3  upDir          = normalize(upPosition);
+    float SdotU          = dot(sunDir, upDir);
+    float sunVisibility  = clamp(SdotU + 0.0625, 0.0, 0.125) / 0.125;
 
-    // Combine: dynamic world shadow × directional shading
-    color.rgb *= shadowFactor * finalHandShadow;
+    vec3  nViewNormal    = normalize(viewNormal);
+    float NdotS          = dot(nViewNormal, sunDir);
+    float sunFace        = clamp(NdotS, 0.0, 1.0);
+    float litMask        = clamp((handShadow - 0.56) / 0.44, 0.0, 1.0);
+    float wrapShade      = mix(0.70, 1.0, NdotS * 0.5 + 0.5);
+    float sunBoost       = sunFace * 0.22 * litMask;
+    float rawDirectional = wrapShade + sunBoost;
+
+    float dirWeight      = skyLightGate * sunVisibility * (1.0 - rainStrength * 0.65);
+    color.rgb           *= mix(1.0, rawDirectional, dirWeight);
 
     // v1.4 — Hand sentinel: alpha = 0.5 tells composite.fsh to skip
     // ALL post-processing (shadows, warm tint, fog, depth darkening).

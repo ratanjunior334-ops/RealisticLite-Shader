@@ -1,5 +1,9 @@
 #version 330 compatibility
 
+#define WORLD_CURVATURE_NO_UNIFORMS
+#include "/lib/world_curvature.glsl"
+#include "/lib/shadow_settings.glsl"
+
 // ============================================================
 // RealisticLite - composite.fsh
 // Dynamic Shadow Mapping  (PCF soft shadows)
@@ -30,6 +34,8 @@ uniform float frameTimeCounter;
 
 in vec2 texcoord;
 
+#include "/lib/world_outline.glsl"
+
 /* RENDERTARGETS: 0 */
 layout(location = 0) out vec4 color;
 
@@ -37,7 +43,7 @@ layout(location = 0) out vec4 color;
 // give out warm white light to their surroundings. Scaled to *1.1 to preserve
 // HDR character (matches the original vec3(1.1, 1.0, 0.5)'s tonemap behaviour).
 // Must match gbuffers_terrain.fsh's constant.
-const vec3 blocklightCol = vec3(255.0, 197.0, 143.0 * 0.8) / 255.0 * 1.35;
+const vec3 blocklightCol = vec3(255.0, 197.0, 143.0) / 255.0 * 1.1;
 
 // Sun path rotation — tilts the sun's path +30° for diagonal shadows.
 // Iris/OptiFine reads this constant and rotates sunPosition + shadowLightPosition
@@ -67,6 +73,8 @@ vec3 getShadowCoords(vec3 viewPos, vec3 viewNormal, out float distortionFactor) 
 
     // Transform biased position to shadow clip space.
     vec4 playerPos     = gbufferModelViewInverse * vec4(biasedViewPos, 1.0);
+    // Remove upward world curvature before projecting into uncurved shadow space
+    playerPos.xyz      = uncurvePlayerPos(playerPos.xyz);
     vec4 shadowViewPos = shadowModelView * playerPos;
     vec4 shadowClipPos = shadowProjection * shadowViewPos;
     shadowClipPos.xyz /= shadowClipPos.w;
@@ -141,7 +149,7 @@ float calculateShadowPCF(vec3 shadowCoord, float distortionFactor, vec2 screenCo
     // 12 texels at 2048 resolution — 1.5× wider penumbra than the previous
     // 8-texel kernel, softening shadow edges. Density stays within tolerance
     // for 32 taps × 4 hardware sub-samples (128 effective tests).
-    float baseBlurRadius = 12.0 / 2048.0;
+    float baseBlurRadius = (12.0 / 2048.0) * (128.0 / shadowDistance);
     float scaledRadius = baseBlurRadius * distortionFactor;
 
     float noise = getIGN(screenCoord);
@@ -351,6 +359,13 @@ void main() {
         c.rgb = mix(c.rgb, c.rgb * finalTint, sunInfluence);
     }
 
+
+    // World Outline — Inspired and Adapted from Complementary Reimagined (convex outer block edges, skipped for sky and hand pixels)
+    #ifdef WORLD_OUTLINE
+    if (!isSky) {
+        doWorldOutline(c.rgb, depth, texcoord, getIGN(gl_FragCoord.xy));
+    }
+    #endif
 
     // HDR adjustments
     c.rgb *= mix(1.0, 0.995, smoothstep(0.7, 1.0, depth));

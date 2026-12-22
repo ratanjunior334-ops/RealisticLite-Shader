@@ -1,5 +1,7 @@
 #version 330 compatibility
 
+#include "/lib/shadow_settings.glsl"
+
 // ============================================================
 // RealisticLite - shadow.vsh
 // Shadow map vertex shader with coordinate distortion.
@@ -11,7 +13,7 @@
 // Sun path rotation — tilts the sun's path +10° for diagonal shadows.
 // Iris/OptiFine reads this constant and rotates sunPosition + shadowLightPosition
 // before they reach any shader. Affects all programs globally.
-const float sunPathRotation = 10.0;
+const float sunPathRotation = 10.0; // Intentional value for the Nether (world-1): 10 degrees (takes precedence over sunPathRotation=30.0 in shaders/shaders.properties under Iris 1.11.4)
 
 // 1. Ingest the block data from OptiFine/Iris
 // In GLSL 330, 'in' replaces the older 'attribute' keyword

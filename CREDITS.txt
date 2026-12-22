@@ -4,4 +4,6 @@ Some of the codes and techniques in this shader is inspired from the shaders of 
 
 2.Complementary Shaders - Reimagined by developer EminGT.
 
+3.MakeUp - Ultra Fast Shaders by developer KDXavier.
+
 So all the credits goes to these developers for their respective codes and techniques.

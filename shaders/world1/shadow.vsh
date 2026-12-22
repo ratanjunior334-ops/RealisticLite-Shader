@@ -1,5 +1,7 @@
 #version 330 compatibility
 
+#include "/lib/shadow_settings.glsl"
+
 // ============================================================
 // RealisticLite - shadow.vsh
 // Shadow map vertex shader with coordinate distortion.

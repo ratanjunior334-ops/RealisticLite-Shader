@@ -1,0 +1,32 @@
+# RealisticLite Shader Options (English - US)
+
+option.WORLD_CURVATURE=World Curvature
+option.WORLD_CURVATURE.comment=Curves distant terrain upward or downward along the horizon.
+
+option.WORLD_CURVATURE_DIRECTION=Curvature Direction
+option.WORLD_CURVATURE_DIRECTION.comment=Choose whether distant terrain curves upward (rising horizon) or downward (curved Earth).
+value.WORLD_CURVATURE_DIRECTION.0=Upward
+value.WORLD_CURVATURE_DIRECTION.1=Downward
+
+option.WORLD_CURVATURE_RADIUS=Curvature Radius
+option.WORLD_CURVATURE_RADIUS.comment=Controls how steeply the world curves. Lower values = steeper curve; higher values = gentler curve.
+
+option.shadowDistance=Shadow Distance
+option.shadowDistance.comment=Controls how many chunks the shadow map covers around the player. Higher values extend shadow coverage farther into the distance.
+value.shadowDistance.128.0=8 Chunks
+value.shadowDistance.160.0=10 Chunks
+value.shadowDistance.192.0=12 Chunks
+value.shadowDistance.224.0=14 Chunks
+value.shadowDistance.256.0=16 Chunks
+
+option.WORLD_OUTLINE=World Outline
+option.WORLD_OUTLINE.comment=Adds bright white outlines around convex outer block edges (Complementary Reimagined method).
+
+option.WORLD_OUTLINE_THICKNESS=World Outline Thickness
+option.WORLD_OUTLINE_THICKNESS.comment=Determines the pixel thickness of the World Outline effect.
+
+option.WORLD_OUTLINE_I=World Outline Brightness
+option.WORLD_OUTLINE_I.comment=Controls the brightness intensity of the World Outline effect.
+
+option.WORLD_OUTLINE_SCALED=Distance Scaled World Outline
+option.WORLD_OUTLINE_SCALED.comment=Scales the World Outline thickness according to camera distance.

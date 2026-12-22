@@ -30,7 +30,7 @@ uniform float alphaTestRef = 0.1;
 
 // Block light color — warm peachy-orange RGB(255, 197, 143). Same as gbuffers_terrain.fsh.
 // Scaled to *1.1 to preserve HDR character.
-const vec3 blocklightCol = vec3(255.0, 197.0, 143.0 * 0.8) / 255.0 * 1.35;
+const vec3 blocklightCol = vec3(255.0, 197.0, 143.0) / 255.0 * 1.1;
 
 // Hand-held item light levels (provided by Iris/OptiFine)
 uniform int heldBlockLightValue;
@@ -49,8 +49,32 @@ layout(location = 0) out vec4 color;
 layout(location = 1) out vec4 normalOut;
 layout(location = 2) out vec4 lightmapOut;
 
+// ============================================================
+// Held-light color tint — per-item colors from item.properties.
+// Only mapped item IDs get a color tint; unmapped items fall back.
+// ============================================================
+vec3 getHeldLightColor(int itemId) {
+    if (itemId == 200) return vec3(1.0, 0.72, 0.35);  // lantern — warm orange
+    if (itemId == 202) return vec3(1.0, 0.88, 0.65);  // glowstone, shroomlight, torch — warm white
+    if (itemId == 203) return vec3(0.55, 0.65, 0.90);  // sea_lantern — cool blue
+    if (itemId == 206) return vec3(1.0, 0.80, 0.90);  // end_rod, froglights — pink-white
+    if (itemId == 208) return vec3(1.0, 0.72, 0.35);  // copper_lantern variants — warm orange
+    if (itemId == 209) return vec3(1.0, 0.72, 0.35);  // copper_torch — warm orange
+    return vec3(1.0, 0.82, 0.55);  // default fallback
+}
+
+vec3 getCombinedHeldLightColor(int id1, int id2, int lv1, int lv2) {
+    vec3 c1 = (lv1 > 0 && id1 >= 0) ? getHeldLightColor(id1) : vec3(1.0);
+    vec3 c2 = (lv2 > 0 && id2 >= 0) ? getHeldLightColor(id2) : vec3(1.0);
+    if (lv1 > 0 && lv2 > 0) {
+        float w = float(lv1) / float(lv1 + lv2);
+        return mix(c2, c1, w);
+    }
+    return (lv1 > 0) ? c1 : c2;
+}
+
 void main() {
-    // Held-light boost (no tint in this pass — only gbuffers_terrain tints)
+    // Held-light boost
     float heldLight = max(float(heldBlockLightValue), float(heldBlockLightValue2));
     vec2 adjustedLmcoord = lmcoord;
     if (heldLight > 0.0) {
@@ -85,6 +109,17 @@ void main() {
     vec3 lighting       = max(skyLightLinear + blockLighting + minLighting, vec3(0.0));
     vec3 finalLinear    = albedoLinear * lighting;
     color = vec4(sqrt(max(finalLinear, vec3(0.0))), albedo.a);
+
+    // --- Colored held-light tint ---
+    if (heldLight > 0.0) {
+        if (heldBoost > 0.001) {
+            vec3 heldTint = getCombinedHeldLightColor(heldItemId, heldItemId2,
+                                                      heldBlockLightValue, heldBlockLightValue2);
+            float tintStrength = heldBoost * 0.35;
+            color.rgb = mix(color.rgb, color.rgb * heldTint, tintStrength);
+        }
+    }
+
 
     // -------------------------------------------------------
     // 1. WATER COLOUR / OPACITY TUNING

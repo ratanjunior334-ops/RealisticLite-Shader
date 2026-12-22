@@ -1,5 +1,7 @@
 #version 330 compatibility
 
+#include "/lib/world_curvature.glsl"
+
 // ============================================================
 // RealisticLite - gbuffers_terrain.vsh
 // Outputs view-space normal for lighting in composite.
@@ -26,7 +28,9 @@ void main() {
     // 3. Extract the ID (defined in block.properties)
     blockId = mc_Entity.x;
 
-    gl_Position = ftransform();
+    vec4 rawViewPos    = gl_ModelViewMatrix * gl_Vertex;
+    vec4 curvedViewPos = applyWorldCurvatureViewPos(rawViewPos);
+    gl_Position        = gl_ProjectionMatrix * curvedViewPos;
     texcoord   = (gl_TextureMatrix[0] * gl_MultiTexCoord0).xy;
     lmcoord    = (gl_TextureMatrix[1] * gl_MultiTexCoord1).xy;
     glcolor    = gl_Color;
@@ -36,5 +40,5 @@ void main() {
 
     // View-space position — used by held-light distance falloff
     // (length(viewPos) = distance from camera to this pixel)
-    viewPos = (gl_ModelViewMatrix * gl_Vertex).xyz;
+    viewPos = rawViewPos.xyz;
 }

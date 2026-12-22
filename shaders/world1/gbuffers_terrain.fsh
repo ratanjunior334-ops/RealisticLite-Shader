@@ -19,7 +19,7 @@
 // Block light color — warm peachy-orange RGB(255, 197, 143). Makes light source blocks
 // give out warm white light to their surroundings. Scaled to *1.1 to preserve
 // HDR character (matches the original vec3(1.1, 1.0, 0.5)'s tonemap behaviour).
-const vec3 blocklightCol = vec3(255.0, 197.0, 143.0 * 0.8) / 255.0 * 1.35;
+const vec3 blocklightCol = vec3(255.0, 197.0, 143.0) / 255.0 * 1.1;
 
 uniform sampler2D lightmap;
 uniform sampler2D gtexture;

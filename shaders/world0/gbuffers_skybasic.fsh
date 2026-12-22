@@ -46,6 +46,7 @@ uniform vec3 sunPosition;
 uniform vec3 upPosition;
 uniform float rainStrength;
 uniform vec3 skyColor;  // vanilla's biome/tint-aware sky color — used as base tint
+uniform int  moonPhase; // 0=Full, 1=Waning Gibbous, 2=Last Quarter, 3=Waning Crescent, 4=New, 5=Waxing Crescent, 6=First Quarter, 7=Waxing Gibbous
 
 in vec3 viewDir;
 in vec4 glcolor;
@@ -110,6 +111,13 @@ vec3 getSunGlareColor(float noonFactor, float sunVisibility, float rainFactor) {
     vec3 rainLightColor      = mix(nightRainLightColor, dayRainLightColor, sunVisibility * sunVisibility) * 2.5;
 
     return mix(clearLightColor, rainLightColor, rainFactor);
+}
+
+// Horizon fade for procedural circular sun and moon (matches previous gbuffers_skytextured.fsh)
+float getHorizonFactor(float XdotU) {
+    float horizon = clamp((XdotU + 0.1) * 10.0, 0.0, 1.0);
+    horizon = horizon * horizon * (3.0 - 2.0 * horizon);
+    return horizon * horizon;
 }
 
 void main() {
@@ -185,18 +193,20 @@ void main() {
         nightSky = mix(nightMiddle, nightZenith, smoothstep(0.5, 1.0, v));
     }
 
-    // ---- HORIZON AIRGLOW ----
-    // A soft extra brightening right at the horizon (VdotU ≈ 0),
-    // simulating atmospheric haze catching distant moonlight. Adds
-    // a thin warm-cool ring that separates the sky from the terrain
-    // silhouette, so the horizon doesn't look like a flat dark line.
-    // smoothstep(-0.05, 0.15, VdotU) = 1 above ~15° elevation,
-    // 0 below ~-5° (below horizon — handled by groundDarken later).
-    float airglowMask = 1.0 - smoothstep(0.0, 0.15, v);
-    vec3  airglowColor = vec3(0.040, 0.045, 0.060);
-    nightSky += airglowColor * airglowMask * 0.5;
-
     finalSky = mix(nightSky, finalSky, sunVisibility);
+
+    // ---- ALL-DAY HORIZON RING (Airglow) ----
+    // Circular 360-degree horizon band (v = clamp(VdotU, 0.0, 1.0) in [0.0, 0.15],
+    // i.e. 0 deg to ~8.63 deg elevation). Active at all times of day:
+    //   - Sunrise / Sunset (|SdotU| near 0): warm golden
+    //   - Day & Night (|SdotU| >= 0.35): bright white
+    float airglowMask     = 1.0 - smoothstep(0.0, 0.15, v);
+    float sunsetFactor    = 1.0 - smoothstep(0.05, 0.35, abs(SdotU));
+    vec3  whiteRingColor  = vec3(0.95, 0.97, 1.00);
+    vec3  goldenRingColor = vec3(1.00, 0.72, 0.28);
+    vec3  airglowColor    = mix(whiteRingColor, goldenRingColor, sunsetFactor);
+    float ringStrength    = mix(0.22, 0.28, sunVisibility) + sunsetFactor * 0.10;
+    finalSky += airglowColor * airglowMask * ringStrength;
 
     // ---- RAIN DESATURATION ----
     // Overcast sky goes grey
@@ -238,6 +248,59 @@ void main() {
         glareColor = mix(glareColor, vec3(glareLum), rainStrength);
 
         color.rgb += glareColor * glare;
+    }
+
+    // ---- Procedural Circular Sun & 8-Phase Moon (soft feathered edges) ----
+    float horizonFade = getHorizonFactor(VdotU);
+    float rainFade    = 1.0 - 0.8 * rainStrength;
+
+    // 1. Circular Sun
+    if (VdotS > 0.0) {
+        // Chord distance in view space (~angular radius in radians, avoids acos precision loss)
+        float sunDist    = length(nViewPos - sunDir);
+        float sunCore    = 1.0 - smoothstep(0.036, 0.056, sunDist);
+        float sunFeather = pow(1.0 - smoothstep(0.025, 0.088, sunDist), 2.0) * 0.35;
+        float sunMask    = clamp(sunCore + sunFeather, 0.0, 1.0);
+
+        if (sunMask > 0.001) {
+            vec3 sunColor = mix(vec3(1.0), vec3(0.5), rainStrength * 0.75) * 14.0;
+            sunColor     *= 0.60 + 0.85 * sunVisibility2 + 0.5 * noonFactor;
+            color.rgb    += sunColor * sunMask * horizonFade * rainFade;
+        }
+    }
+
+    // 2. Circular Moon with Minecraft's 8 Moon Phases
+    if (VdotS < 0.0) {
+        vec3  moonDir   = -sunDir;
+        vec3  refAxis   = abs(dot(moonDir, upDir)) > 0.99 ? vec3(1.0, 0.0, 0.0) : upDir;
+        vec3  moonRight = normalize(cross(refAxis, moonDir));
+        vec3  moonUp    = normalize(cross(moonDir, moonRight));
+
+        const float moonRadius = 0.044;
+        vec3  delta     = nViewPos - moonDir;
+        vec2  moonLocal = vec2(dot(delta, moonRight), dot(delta, moonUp)) / moonRadius;
+        float r2        = dot(moonLocal, moonLocal);
+
+        if (r2 < 2.25) {
+            float r        = sqrt(r2);
+            float moonDisc = 1.0 - smoothstep(0.78, 1.05, r);
+            float moonGlow = pow(1.0 - smoothstep(0.65, 1.50, r), 2.0) * 0.22;
+
+            // 3D hemisphere normal for accurate spherical phase terminator
+            vec3  sphereN       = normalize(vec3(moonLocal.x, moonLocal.y, sqrt(max(1.0 - min(r2, 1.0), 0.0))));
+            float phaseAngle    = float(moonPhase) * 0.78539816339; // 2*PI / 8
+            vec3  phaseLightDir = vec3(-sin(phaseAngle), 0.0, cos(phaseAngle));
+            float phaseLit      = smoothstep(-0.08, 0.14, dot(sphereN, phaseLightDir));
+
+            // Subtle earthshine on the unlit portion of the disc; outer feather follows lit side
+            float discShade = mix(0.04, 1.0, phaseLit);
+            float moonMask  = moonDisc * discShade + moonGlow * phaseLit;
+
+            // Dim moon gently during daytime while keeping full brightness at night
+            float moonVisibility = 1.0 - sunVisibility * 0.85;
+            vec3  moonColor      = vec3(0.85, 0.90, 1.0) * 1.35 * moonVisibility;
+            color.rgb           += moonColor * moonMask * horizonFade * rainFade;
+        }
     }
 
     // Sky pixels (depth = 1.0) skip the shadow and tint code in
