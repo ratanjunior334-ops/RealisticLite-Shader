@@ -22,10 +22,11 @@ uniform mat4 shadowModelView;
 uniform mat4 shadowProjection;
 
 uniform vec3 shadowLightPosition;
-uniform vec3 fogColor;
 uniform vec3 sunPosition;
 uniform vec3 upPosition;
 uniform float rainStrength;
+uniform float far;
+uniform float frameTimeCounter;
 
 in vec2 texcoord;
 
@@ -184,6 +185,24 @@ vec3 getSunLightColor(float noonFactor, float sunVisibility, float rainFactor) {
     return mix(clearLightColor, rainLightColor, rainFactor);
 }
 
+vec3 hsv2rgb(vec3 c) {
+    vec4 K = vec4(1.0, 2.0 / 3.0, 1.0 / 3.0, 3.0);
+    vec3 p = abs(fract(c.xxx + K.xyz) * 6.0 - K.www);
+    return c.z * mix(K.xxx, clamp(p - K.xxx, 0.0, 1.0), c.y);
+}
+
+vec3 getEndBorderSkyColor(vec3 viewPos, vec3 upDir, float timeCounter) {
+    vec3  nViewPos      = normalize(viewPos);
+    float VdotU         = dot(nViewPos, upDir);
+    float clampedVdotU  = clamp(VdotU, 0.0, 1.0);
+    float horizonFactor = pow(1.0 - clampedVdotU, 2.0);
+
+    float hue          = mod(timeCounter * 0.017, 1.0);
+    vec3  endSkyColor  = hsv2rgb(vec3(hue, 0.6, 0.18)) * 1.65;
+    vec3  horizonColor = endSkyColor * 1.5;
+    return mix(endSkyColor, horizonColor, horizonFactor);
+}
+
 // ============================================================
 // MAIN
 // ============================================================
@@ -333,38 +352,30 @@ void main() {
     }
 
 
-    // HDR and Fog adjustments
+    // HDR adjustments
     c.rgb *= mix(1.0, 0.995, smoothstep(0.7, 1.0, depth));
+
+    // --------------------------------------------------------
+    // Border Fog & Horizon Blending (The End)
+    // --------------------------------------------------------
+    // Matches world1/deferred.fsh's dynamic rainbow horizon sky
+    // over the last ~20% of the player's render distance (`far`).
+    if (!isSky) {
+        vec3  playerPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+        float cylDist   = length(playerPos.xz);
+        float borderFog = smoothstep(far * 0.75, far * 0.93, cylDist);
+        if (borderFog > 0.0) {
+            vec3 endBorderSky = getEndBorderSkyColor(viewPos, upDir, frameTimeCounter) * 0.995;
+            c.rgb = mix(c.rgb, endBorderSky, borderFog);
+        }
+    }
+
     const float exposure = 1.05;
     c.rgb *= exposure;
 
     float vignette = distance(texcoord, vec2(0.5));
     vignette = 1.0 - smoothstep(0.35, 0.85, vignette) * 0.04;
     c.rgb *= vignette;
-
-    if (!isSky) {
-        float dist = length(viewPos);
-
-        // ---- Analytic Fog ----
-        // Constant-density exponential fog (Beer-Lambert) with an
-        // 80% cap so distant terrain never fully disappears.
-        //
-        //   - density 0.002 — very gradual ramp: ~18% fog at 100
-        //     blocks, ~33% at 200 blocks, ~80% (capped) at ~800+
-        //     blocks.
-        //
-        // Height attenuation intentionally omitted — fog density is
-        // the same at every Y.
-        const float density = 0.002;
-        const float cap     = 0.80;
-
-        // Beer-Lambert fog factor with cap
-        float fogFactor = 1.0 - exp(-density * dist);
-        fogFactor = min(fogFactor, cap);
-
-        // Mix vanilla fogColor into the scene proportional to fogFactor
-        c.rgb = mix(c.rgb, fogColor, fogFactor);
-    }
 
     color = vec4(max(c.rgb, vec3(0.0)), c.a);
 }

@@ -171,13 +171,6 @@ void main() {
     float skyLum = dot(finalSky, vec3(0.2126, 0.7152, 0.0722));
     finalSky = mix(finalSky, vec3(skyLum) * 0.7, rainStrength * 0.6);
 
-    // ---- SKY GROUND DARKENING ----
-    // Below horizon (VdotU < 0), darken smoothly
-    float groundDarken = 1.0 + min(VdotU, 0.0);
-    groundDarken = groundDarken * groundDarken;
-    groundDarken = groundDarken * groundDarken;
-    finalSky *= groundDarken;
-
     color = vec4(finalSky, 1.0);
 
     // ---- Sun/Moon glare (Complementary inspired formula, on top of our custom sky) ----

@@ -22,10 +22,10 @@ uniform mat4 shadowModelView;
 uniform mat4 shadowProjection;
 
 uniform vec3 shadowLightPosition;
-uniform vec3 fogColor;
 uniform vec3 sunPosition;
 uniform vec3 upPosition;
 uniform float rainStrength;
+uniform float far;
 
 in vec2 texcoord;
 
@@ -184,6 +184,98 @@ vec3 getSunLightColor(float noonFactor, float sunVisibility, float rainFactor) {
     return mix(clearLightColor, rainLightColor, rainFactor);
 }
 
+vec3 getSunGlareColor(float noonFactor, float sunVisibility, float rainFactor) {
+    vec3 noonClearLightColor   = vec3(0.92, 0.88, 0.80) * 2.4;
+    vec3 goldenClearLightColor = vec3(0.88, 0.70, 0.50) * 3.8;
+    vec3 sunsetClearLightColor = vec3(0.80, 0.52, 0.42) * 5.2;
+    vec3 nightClearLightColor  = 0.9 * vec3(0.15, 0.14, 0.20);
+
+    float blendLow  = smoothstep(0.0, 0.5, noonFactor);
+    float blendHigh = smoothstep(0.5, 1.0, noonFactor);
+    vec3 goldenSunset  = mix(sunsetClearLightColor, goldenClearLightColor, blendLow);
+    vec3 dayLightColor = mix(goldenSunset, noonClearLightColor, blendHigh);
+
+    vec3 clearLightColor = mix(nightClearLightColor, dayLightColor, sunVisibility * sunVisibility);
+
+    vec3 dayRainLightColor   = vec3(0.21, 0.16, 0.13) * 0.85 + noonFactor * vec3(0.0, 0.02, 0.06);
+    vec3 nightRainLightColor = vec3(0.03, 0.035, 0.05);
+    vec3 rainLightColor      = mix(nightRainLightColor, dayRainLightColor, sunVisibility * sunVisibility) * 2.5;
+
+    return mix(clearLightColor, rainLightColor, rainFactor);
+}
+
+// Evaluates the exact Overworld sky + sun/moon glare color along viewPos
+// (with VdotU clamped >= 0.0 so the horizon and lower void match seamlessly),
+// including the deferred.fsh contrast curve so borderFog = 1.0 matches sky pixels identically.
+vec3 getBorderSkyColor(vec3 viewPos, vec3 sunDir, vec3 upDir, float sunVisibility, float noonFactor, float rainFactor) {
+    vec3  nViewPos = normalize(viewPos);
+    float VdotS    = dot(nViewPos, sunDir);
+    float VdotU    = dot(nViewPos, upDir);
+    float v        = clamp(VdotU, 0.0, 1.0);
+
+    vec3 c_light  = vec3(170.0, 190.0, 230.0) / 255.0;
+    vec3 c_blue   = vec3(93.0,  123.0, 190.0) / 255.0;
+    vec3 c_deep   = vec3(65.0,  90.0,  150.0) / 255.0;
+    vec3 c_zenith = vec3(40.0,  60.0,  110.0) / 255.0;
+
+    vec3 finalSky;
+    if (v < 0.35) {
+        finalSky = mix(c_light, c_blue, smoothstep(0.0, 0.35, v));
+    } else if (v < 0.70) {
+        finalSky = mix(c_blue, c_deep, smoothstep(0.35, 0.70, v));
+    } else {
+        finalSky = mix(c_deep, c_zenith, smoothstep(0.70, 1.0, v));
+    }
+
+    vec3 nightHorizon = vec3(0.105, 0.125, 0.155);
+    vec3 nightMiddle  = vec3(0.065, 0.082, 0.108);
+    vec3 nightZenith  = vec3(0.032, 0.043, 0.062);
+
+    vec3 nightSky;
+    if (v < 0.5) {
+        nightSky = mix(nightHorizon, nightMiddle, smoothstep(0.0, 0.5, v));
+    } else {
+        nightSky = mix(nightMiddle, nightZenith, smoothstep(0.5, 1.0, v));
+    }
+
+    float airglowMask  = 1.0 - smoothstep(0.0, 0.15, v);
+    vec3  airglowColor = vec3(0.040, 0.045, 0.060);
+    nightSky += airglowColor * airglowMask * 0.5;
+
+    finalSky = mix(nightSky, finalSky, sunVisibility);
+
+    float skyLum = dot(finalSky, vec3(0.2126, 0.7152, 0.0722));
+    finalSky = mix(finalSky, vec3(skyLum) * 0.7, rainFactor * 0.6);
+
+    float VdotSML = sunVisibility > 0.5 ? VdotS : -VdotS;
+    if (VdotSML > 0.0) {
+        float glareScatter = 3.0 * (2.0 - clamp(VdotS * 1000.0, 0.0, 1.0));
+        glareScatter *= 1.0 - 0.75 * rainFactor * rainFactor;
+
+        float VdotSM4   = pow(abs(VdotS), glareScatter);
+        float visfactor = 0.045;
+        float glare     = visfactor / (1.0 - (1.0 - visfactor) * VdotSM4) - visfactor;
+        glare *= 1.0 - 0.8 * rainFactor;
+
+        vec3 glareColor;
+        if (sunVisibility > 0.5) {
+            glareColor = getSunGlareColor(noonFactor, sunVisibility, rainFactor) * 1.8;
+        } else {
+            glareColor = 0.9 * vec3(0.15, 0.14, 0.20) * 1.2;
+        }
+
+        float glareLum = dot(glareColor, vec3(0.2126, 0.7152, 0.0722));
+        glareColor = mix(glareColor, vec3(glareLum), rainFactor);
+
+        finalSky += glareColor * glare;
+    }
+
+    // Match deferred.fsh contrast pass applied to sky pixels
+    finalSky = pow(max(finalSky, vec3(0.0)), vec3(0.95));
+    finalSky = (finalSky - 0.5) * 1.08 + 0.5;
+    return max(finalSky, vec3(0.0));
+}
+
 // ============================================================
 // MAIN
 // ============================================================
@@ -333,38 +425,32 @@ void main() {
     }
 
 
-    // HDR and Fog adjustments
+    // HDR adjustments
     c.rgb *= mix(1.0, 0.995, smoothstep(0.7, 1.0, depth));
+
+    // --------------------------------------------------------
+    // Border Fog & Horizon Blending
+    // --------------------------------------------------------
+    // Uses cylindrical horizontal distance (length(playerPos.xz)) normalized
+    // by the player's render distance (`far`). Stays 0.0 up to 75% of `far`,
+    // then ramps smoothly to 1.0 at 93% of `far`, blending distant chunk
+    // borders directly into the exact directional sky/horizon color.
+    if (!isSky) {
+        vec3  playerPos  = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+        float cylDist    = length(playerPos.xz);
+        float borderFog  = smoothstep(far * 0.75, far * 0.93, cylDist);
+        if (borderFog > 0.0) {
+            vec3 borderSky = getBorderSkyColor(viewPos, sunDir, upDir, sunVisibility, noonFactor, rainStrength) * 0.995;
+            c.rgb = mix(c.rgb, borderSky, borderFog);
+        }
+    }
+
     const float exposure = 1.05;
     c.rgb *= exposure;
 
     float vignette = distance(texcoord, vec2(0.5));
     vignette = 1.0 - smoothstep(0.35, 0.85, vignette) * 0.04;
     c.rgb *= vignette;
-
-    if (!isSky) {
-        float dist = length(viewPos);
-
-        // ---- Analytic Fog ----
-        // Constant-density exponential fog (Beer-Lambert) with an
-        // 80% cap so distant terrain never fully disappears.
-        //
-        //   - density 0.002 — very gradual ramp: ~18% fog at 100
-        //     blocks, ~33% at 200 blocks, ~80% (capped) at ~800+
-        //     blocks.
-        //
-        // Height attenuation intentionally omitted — fog density is
-        // the same at every Y.
-        const float density = 0.002;
-        const float cap     = 0.80;
-
-        // Beer-Lambert fog factor with cap
-        float fogFactor = 1.0 - exp(-density * dist);
-        fogFactor = min(fogFactor, cap);
-
-        // Mix vanilla fogColor into the scene proportional to fogFactor
-        c.rgb = mix(c.rgb, fogColor, fogFactor);
-    }
 
     color = vec4(max(c.rgb, vec3(0.0)), c.a);
 }

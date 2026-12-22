@@ -96,9 +96,9 @@ void main() {
         float hue = mod(frameTimeCounter * 0.017, 1.0);
         vec3 endSkyColor = hsv2rgb(vec3(hue, 0.6, 0.18)) * 1.65;
 
-        // ---- Base sky: brighter toward horizon ----
-        float absVdotU = abs(VdotU);
-        float horizonFactor = pow(1.0 - absVdotU, 2.0);
+        // ---- Base sky: brighter toward horizon (clamped below horizon for seamless bottom blend) ----
+        float clampedVdotU = clamp(VdotU, 0.0, 1.0);
+        float horizonFactor = pow(1.0 - clampedVdotU, 2.0);
         vec3 horizonColor = endSkyColor * 1.5;
         vec3 skyColor = mix(endSkyColor, horizonColor, horizonFactor);
 
@@ -132,13 +132,6 @@ void main() {
         // rainbow sky is brightest) and below the horizon
         float starFade = smoothstep(0.0, 0.3, VdotU);
         skyColor += starColor * starFade;
-
-        // ---- Below horizon: darken ----
-        if (VdotU < 0.0) {
-            float groundDarken = 1.0 + VdotU;
-            groundDarken = groundDarken * groundDarken;
-            skyColor *= groundDarken;
-        }
 
         // Replace the pixel color with our sky color
         c.rgb = skyColor;

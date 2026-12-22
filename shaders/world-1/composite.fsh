@@ -22,10 +22,11 @@ uniform mat4 shadowModelView;
 uniform mat4 shadowProjection;
 
 uniform vec3 shadowLightPosition;
-uniform vec3 fogColor;
 uniform vec3 sunPosition;
 uniform vec3 upPosition;
+uniform vec3 fogColor;
 uniform float rainStrength;
+uniform float far;
 
 in vec2 texcoord;
 
@@ -341,38 +342,31 @@ void main() {
         c.rgb += netherAmbient;
     }
 
-    // HDR and Fog adjustments
+    // HDR adjustments
     c.rgb *= mix(1.0, 0.995, smoothstep(0.7, 1.0, depth));
+
+    // --------------------------------------------------------
+    // Border Fog & Horizon Blending (Nether)
+    // --------------------------------------------------------
+    // Matches the Nether biome background (`fogColor` after deferred.fsh curve)
+    // over the last ~20% of the player's render distance (`far`).
+    if (!isSky) {
+        vec3  playerPos = (gbufferModelViewInverse * vec4(viewPos, 1.0)).xyz;
+        float cylDist   = length(playerPos.xz);
+        float borderFog = smoothstep(far * 0.75, far * 0.93, cylDist);
+        if (borderFog > 0.0) {
+            vec3 netherBorderSky = pow(max(fogColor, vec3(0.0)), vec3(0.95));
+            netherBorderSky = max((netherBorderSky - 0.5) * 1.08 + 0.5, vec3(0.0)) * 0.995;
+            c.rgb = mix(c.rgb, netherBorderSky, borderFog);
+        }
+    }
+
     const float exposure = 1.05;
     c.rgb *= exposure;
 
     float vignette = distance(texcoord, vec2(0.5));
     vignette = 1.0 - smoothstep(0.35, 0.85, vignette) * 0.04;
     c.rgb *= vignette;
-
-    if (!isSky) {
-        float dist = length(viewPos);
-
-        // ---- Analytic Fog ----
-        // Constant-density exponential fog (Beer-Lambert) with an
-        // 80% cap so distant terrain never fully disappears.
-        //
-        //   - density 0.002 — very gradual ramp: ~18% fog at 100
-        //     blocks, ~33% at 200 blocks, ~80% (capped) at ~800+
-        //     blocks.
-        //
-        // Height attenuation intentionally omitted — fog density is
-        // the same at every Y.
-        const float density = 0.002;
-        const float cap     = 0.80;
-
-        // Beer-Lambert fog factor with cap
-        float fogFactor = 1.0 - exp(-density * dist);
-        fogFactor = min(fogFactor, cap);
-
-        // Mix vanilla fogColor into the scene proportional to fogFactor
-        c.rgb = mix(c.rgb, fogColor, fogFactor);
-    }
 
     color = vec4(max(c.rgb, vec3(0.0)), c.a);
 }
