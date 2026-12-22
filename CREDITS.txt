@@ -1,0 +1,7 @@
+Some of the codes and techniques in this shader is inspired from the shaders of the following Developers.
+
+1.BSL Shaders by developer CaptTatsu.
+
+2.Complementary Shaders - Reimagined by developer EminGT.
+
+So all the credits goes to these developers for their respective codes and techniques.

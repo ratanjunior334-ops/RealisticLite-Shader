@@ -1,0 +1,23 @@
+END USER LICENSE AGREEMENT (EULA)
+
+Copyright (c) 2026 Ratan Pandey. All Rights Reserved.
+
+This document acts as a legally binding agreement between you (the End User) and Ratan Pandey (the Developer) regarding the use of this custom shader pack ("the Software"). By downloading, installing, or utilizing the Software, you agree to be bound by the terms of this license.
+
+1. GRANT OF LICENSE
+The Developer grants you a limited, non-exclusive, non-transferable, and revocable license to download, install, and use the Software solely for your personal, non-commercial gameplay. 
+
+2. OWNERSHIP AND INTELLECTUAL PROPERTY
+All title, ownership rights, and intellectual property rights in and to the Software—including but not limited to all underlying GLSL mathematical rendering pipelines, High Dynamic Range (HDR) architectures, lighting algorithms, and custom optical physics—are the sole property of the Developer. This Software is protected by copyright laws and international intellectual property treaties.
+
+3. RESTRICTIONS
+You are strictly prohibited from:
+* Redistribution: You may not re-upload, distribute, host, or share the Software (in whole or in part) on any public or private platform, forum, or website. All downloads must be directed to the Developer's official download pages.
+* Commercialization: You may not sell, lease, rent, or place the Software behind monetization walls, ad-link shorteners (e.g., AdFly, Linkvertise), or Patreon paywalls.
+* Modification and Plagiarism: You may not decompile, edit, extract, or repurpose the mathematical code, post-processing algorithms, or G-buffer architectures from this Software to use in your own public projects without explicit, written permission from the Developer.
+
+4. CONTENT CREATION (VIDEO AND STREAMING)
+You are highly encouraged to use the Software in screenshots, video recordings, and live streams (e.g., YouTube, Twitch). If you do so, you must provide proper credit to the Developer by clearly linking to the official download page of the Software in the description of your content.
+
+5. DISCLAIMER OF WARRANTY
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NON-INFRINGEMENT. IN NO EVENT SHALL THE DEVELOPER BE LIABLE FOR ANY CLAIM, DAMAGES, TORN HARDWARE, OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF, OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
